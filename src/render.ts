@@ -126,17 +126,24 @@ export async function render(field: Vehicle[], ghost: boolean) {
   });
   let count = 0;
   const spray = new Batch();
-  for (let j = 0; j < 54; j++) {
-    const x = (j % 2 ? 1 : -1) * (0.775 + Math.random() * 0.25),
-      z = Math.random() ** 2 * 4;
-    spray.oval(
-      p(x, 0.13 + Math.random() * z * 0.16, 1.64 + z),
-      0.023,
-      0.023,
-      0.095,
-      0xb9ccd5,
-      5,
-    );
+  // Overlapping translucent sheets dissipate behind each contact patch.
+  for (const side of [-1, 1]) {
+    for (let j = 0; j < 16; j++) {
+      const f = j / 16,
+        span = 0.19 + f * 0.52,
+        z = 1.58 + f * 3.53;
+      spray.grid(
+        1,
+        1,
+        (u, v) =>
+          p(
+            side * (0.85 + 0.19 * f) + (2 * u - 1) * span,
+            0.01 + v * (0.32 + f * 0.96),
+            z,
+          ),
+        [0xb6c8d8, f],
+      );
+    }
   }
   const mist = spray.build(studio.mat("SPRAY", undefined, true), player.root);
   let frames = 0,
@@ -184,7 +191,7 @@ export async function render(field: Vehicle[], ghost: boolean) {
     if (measure > 2) {
       if (!preset) {
         if (frames / measure < 32) {
-          scale = Math.max(0.66, scale - 0.11);
+          scale = Math.max(0.85, scale - 0.08);
           q = Math.max(1, q - 1);
         }
         if (frames / measure > 54) {
@@ -194,9 +201,7 @@ export async function render(field: Vehicle[], ghost: boolean) {
       }
       frames = measure = 0;
     }
-    studio.resize(
-      scale * Math.min(devicePixelRatio, [1, 0.92, 1.33, 1.67, 2][q]),
-    );
+    studio.resize(scale * Math.min(devicePixelRatio, [1, 1, 1.33, 1.67, 2][q]));
     const limit = [0, 270, 391, 590, 810][q];
     const tunnel = t.tunnel(v.i),
       headlights = beams || +(w.day < 0.72 || w.fog > 0.002 || tunnel),
@@ -297,8 +302,8 @@ export async function render(field: Vehicle[], ghost: boolean) {
       dash.update();
     }
     mist.setEnabled(speed > 4 && !tunnel && w.snow + w.wet > 0.2);
-    mist.scaling.y = 0.48 + speed * 0.019 + Math.random() * 0.4;
-    mist.scaling.x = 0.97 + Math.random() * 0.09;
+    mist.scaling.y = 0.49 + speed * 0.019;
+    mist.scaling.x = 1 + 0.015 * Math.sin(w.clock * 12);
     if (V.Distance(last, pos) > 0.59) {
       if (w.snow > 0.12 || Math.abs(v.slide) > 0.16 || v.braking)
         for (let k of [-1, 1]) {

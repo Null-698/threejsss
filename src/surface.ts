@@ -163,7 +163,10 @@ void main(){
  float shade=smoothstep(.02,.73,length(max(q-vec2(.94,1.97),0.)));
  color=vec3(.22,.25,.28)*(.09+shade*.91)*exp(-length(q)*.13);
  #elif defined(SPRAY)
- alpha=.46;
+ vec2 d=(st-vec2(.5,.21))*vec2(2.,1.2);
+ float eddy=.81+.19*sin(17.*key+st.x*5.-clockTime*14.);
+ alpha=(1.-smoothstep(.06,.97,length(d)))*eddy*saturate(timing.y/31.)*(wet+snow)*.112;
+ color*=.68+.31*day;
  #else
  color*=key>.5?vec3(1.):lighting;
  #endif

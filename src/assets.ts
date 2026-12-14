@@ -1,3 +1,4 @@
+import { s } from "./data";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { Scene } from "@babylonjs/core/scene";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
@@ -47,7 +48,7 @@ export class Studio {
   ) {
     this.engine = new Engine(
       canvas,
-      garage || !navigator.maxTouchPoints,
+      garage || s.quality !== 1,
       {
         stencil: false,
         preserveDrawingBuffer: false,
