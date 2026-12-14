@@ -1,476 +1,358 @@
-import * as T from "three";
-import { surface, box, part, metal, lit } from "./car";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import type { Studio } from "./assets";
+import { Batch, point as p, V, sin, cos, pi, type Paint } from "./mesh";
 import { Track } from "./track";
-export function canvasTexture(
-  w: number,
-  h: number,
-  draw: (c: CanvasRenderingContext2D) => void,
-) {
-  const el = document.createElement("canvas");
-  el.width = w;
-  el.height = h;
-  draw(el.getContext("2d")!);
-  const tex = new T.CanvasTexture(el);
-  tex.wrapS = tex.wrapT = T.RepeatWrapping;
-  tex.colorSpace = T.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
+export function label(studio: Studio, text: string, accent: string) {
+  const tex = new DynamicTexture(
+      text,
+      { width: 1024, height: 128 },
+      studio.scene,
+      true,
+    ),
+    ctx = tex.getContext();
+  ctx.fillStyle = "#10151a";
+  ctx.fillRect(0, 0, 1024, 128);
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 115, 1024, 13);
+  ctx.fillRect(0, 0, 32, 128);
+  ctx.fillRect(992, 0, 32, 128);
+  (ctx as CanvasRenderingContext2D).textAlign = "center";
+  ctx.fillStyle = "#fafbfc";
+  ctx.font = "italic bold 68px sans-serif";
+  ctx.fillText(text, 512, 87);
+  tex.update();
+  return studio.mat("DECAL").setTexture("base", tex);
 }
-export function scenery(scene: T.Scene, t: Track, tree?: T.Texture) {
-  let seed = 88;
+export function scenery(studio: Studio, t: Track) {
+  let seed = 31;
   const rand = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const asphalt = canvasTexture(512, 512, (c) => {
-    c.fillStyle = "#636367";
-    c.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 115000; i++) {
-      c.fillStyle = rand() > 0.45 ? "#12131933" : "#bcc4c91f";
-      c.fillRect(rand() * 512, rand() * 512, 2, 1);
-    }
-    for (let x of [110, 180, 330, 400])
-      for (let j = 0; j < 27; j++) {
-        c.fillStyle = "#16161b09";
-        c.fillRect(x + rand() * 27, 0, 6, 512);
-      }
-    for (let x of [18, 489]) {
-      c.fillStyle = "#dfdfcf";
-      c.fillRect(x, 0, 5, 512);
-    }
-    c.fillStyle = t.city ? "#ece8dc" : "#ffcf66";
-    c.fillRect(250, 0, 4, 512);
-    c.fillRect(258, 0, 4, 512);
-    if (t.city) for (let x of [134, 374]) c.fillRect(x, 0, 4, 220);
-  });
-  const road = new T.MeshStandardMaterial({
-    color: 0xcecece,
-    map: asphalt,
-    roughness: 0.85,
-  });
-  const uniforms = {
-    speed: { value: 0 },
-    wet: { value: 0 },
-    snow: { value: 0 },
-    clock: { value: 0 },
-    night: { value: 0 },
-  };
-  road.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
-    shader.fragmentShader =
-      "uniform float speed,wet,snow,clock,night;\n" +
-      shader.fragmentShader
-        .replace(
-          "#include <map_fragment>",
-          `#include <map_fragment>
- vec2 p=vMapUv;
- if(speed>33.){
- vec2 delta=vec2(0.,min(.048,(speed-33.)*.001));
- diffuseColor.rgb=mix(diffuseColor.rgb,(texture2D(map,p+delta).rgb+texture2D(map,p-delta).rgb)*.31,.46);
- }
- diffuseColor.rgb*=.62+.38*smoothstep(.0,.24,min(p.x,1.-p.x));
- float pools=smoothstep(.45,1.5,sin(p.y*11.+sin(p.x*47.))+sin(p.x*19.+p.y*4.));
- float shine=wet*(.35+.65*pools);
- diffuseColor.rgb=mix(diffuseColor.rgb*(1.-shine*.5),vec3(.85,.89,.94),snow*(.76+.2*cos(p.x*18.)));
- diffuseColor.rgb+=shine*.04*sin(length(fract(p*16.)-.5)*38.-clock*7.);`,
-        )
-        .replace(
-          "#include <roughnessmap_fragment>",
-          "#include <roughnessmap_fragment>\n roughnessFactor=max(.09,roughnessFactor-.77*shine);",
-        )
-        .replace(
-          "#include <emissivemap_fragment>",
-          `#include <emissivemap_fragment>
- totalEmissiveRadiance+=night*wet*vec3(.38,.23,.12)*pow(abs(p.x-.5)*2.,3.)*pow(abs(cos(p.y*1.65)),6.)*(.6+pools);`,
-        );
-  };
-  const noise = canvasTexture(256, 256, (c) => {
-    c.fillStyle = "#918e85";
-    c.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 28000; i++) {
-      const size = 1 + Math.pow(rand(), 5) * 33;
-      c.fillStyle = rand() > 0.52 ? "#06070732" : "#e3e3d538";
-      c.fillRect(rand() * 256, rand() * 256, size, size * 0.44);
-    }
-  });
-  const rail = metal(0x949ca1),
-    stone = metal(0x535457, 0, 0.97),
-    grass = metal(0x455436, 0, 0.95),
-    light = lit(0xffdda2),
-    mark = lit(0xff5821),
-    blue = lit(0x35cdff);
-  stone.map = noise;
-  stone.color.set(0xb2aaa2);
-  grass.map = noise;
-  grass.color.set(0x729351);
-  const windows = canvasTexture(256, 512, (c) => {
-    c.fillStyle = "#182339";
-    c.fillRect(0, 0, 256, 512);
-    for (let i = 0; i < 16; i++)
-      for (let j = 0; j < 32; j++) {
-        c.fillStyle =
-          rand() < 0.37 ? (rand() < 0.7 ? "#87b2ce" : "#ffd391") : "#26374a";
-        c.fillRect(i * 16, j * 16, 12, 10);
-      }
-  });
-  const ads = ["APEX   //   RACING", "MIDNIGHT  /  24"].map(
-    (text, i) =>
-      new T.MeshBasicMaterial({
-        map: canvasTexture(512, 128, (c) => {
-          c.fillStyle = "#09111a";
-          c.fillRect(0, 0, 512, 128);
-          c.fillStyle = c.shadowColor = i ? "#04efff" : "#ff4b93";
-          c.shadowBlur = 14;
-          c.font = "italic 900 52px sans-serif";
-          c.fillText(text, 14, 84, 480);
-        }),
-      }),
-  );
-  const waterfall = canvasTexture(128, 256, (c) => {
-    c.fillStyle = "#78bfcf";
-    c.fillRect(0, 0, 128, 256);
-    for (let i = 0; i < 1200; i++) {
-      c.fillStyle = "#f3ffff44";
-      c.fillRect(rand() * 128, rand() * 256, rand() * 4, rand() * 72);
-    }
-  });
-  waterfall.repeat.y = 4;
-  const tower = new T.MeshStandardMaterial({
-    map: windows,
-    emissiveMap: windows,
-    emissive: 0xffffff,
-  });
-  const needles = new T.MeshBasicMaterial({
-    map: tree || null,
-    alphaTest: 0.37,
-    side: T.DoubleSide,
-    color: 0xb2c9c2,
-  });
-  const plane = new T.PlaneGeometry();
-  const trunk = new T.CylinderGeometry(0.65, 1, 1, 6),
-    rock = new T.DodecahedronGeometry(1, 1);
-  const chunks: T.Group[] = [];
-  const matrix = new T.Object3D();
-  for (let start = 0; start < t.n; start += 64) {
-    const group = new T.Group();
-    scene.add(group);
+  const sky = new Batch()
+    .box(V.Zero(), 3200, 3200, 3200, 0xffffff)
+    .build(studio.mat("SKY"));
+  sky.alwaysSelectAsActiveMesh = true;
+  const flat = studio.mat("FLAT"),
+    rock = studio.mat("ROCK", "cliff"),
+    grass = studio.mat("GRASS", "grass"),
+    pine = studio.mat("PINE", "pine"),
+    tower = studio.mat("TOWER", "tower"),
+    road = studio.mat("ROAD", "road");
+  const chunks: TransformNode[] = [];
+  const sign = label(studio, "APEX    /    CHECKPOINT", "#f35c17"),
+    finish = label(studio, "APEX     /     FINISH", "#f35c17");
+  const steel = 0x969ea5,
+    iron = 0x363b41,
+    light: Paint = [0xffe4b0, 1];
+  const step = 48;
+  for (let start = 0; start < t.n; start += step) {
+    const group = new TransformNode("sector", studio.scene);
     chunks.push(group);
-    const batches = new Map<T.Material, Map<T.BufferGeometry, T.Matrix4[]>>();
-    function add(
-      mat: T.Material,
-      p: T.Vector3,
-      w: number,
-      h: number,
-      d: number,
-      a = 0,
-      g: T.BufferGeometry = box,
-      tilt = 0,
-    ) {
-      matrix.position.copy(p);
-      matrix.rotation.set(tilt, a, 0, "YXZ");
-      matrix.scale.set(w, h, d);
-      matrix.updateMatrix();
-      if (!batches.has(mat)) batches.set(mat, new Map());
-      const batch = batches.get(mat)!;
-      if (!batch.has(g)) batch.set(g, []);
-      batch.get(g)!.push(matrix.matrix.clone());
-    }
-    const rows = [],
-      uv: number[] = [],
-      slopes = [[], []] as number[][][][];
-    for (let i = start; i <= Math.min(start + 64, t.n); i++) {
-      const w = t.width[t.idx(i)],
-        r = t.r(i),
-        angle = Math.atan2(-r.z, r.x),
-        tunnel = t.tunnel(i);
-      const grade = Math.asin((t.p(i + 1).y - t.p(i).y) / t.step);
-      rows.push([-w, w].map((x) => t.at(i, x).toArray()));
-      uv.push(0, i / 5, 1, i / 5);
-      for (let side of [-1, 1]) {
-        const pos = (x: number, y: number) => t.at(i, side * (w + x), y);
-        const bridge = !t.city && i / t.n > 0.6 && i / t.n < 0.72;
-        slopes[side === 1 ? 1 : 0].push(
-          [
-            pos(-0.1, -0.08),
-            pos(2, -0.2),
-            pos(
-              18,
-              t.city ? -0.3 : bridge ? -77 : side > 0 ? 6 + rand() * 4 : -10,
-            ),
-            pos(65, t.city ? -1 : bridge ? -99 : side > 0 ? 21 : -37),
-          ].map((p) => p.toArray()),
+    const ground = new Batch(),
+      features = new Batch(),
+      trees = new Batch(),
+      cliffs = new Batch(),
+      buildings = new Batch();
+    const count = Math.min(step, t.n - start);
+    const section = new Batch();
+    section.grid(
+      2,
+      count,
+      (u, v) => {
+        const i = start + Math.round(v * count);
+        return t.at(i, (2 * u - 1) * t.width[t.idx(i)]);
+      },
+      0xffffff,
+      1,
+      count * 0.25,
+      start * 0.25,
+    );
+    section.build(road, group);
+    for (const k of [-1, 1]) {
+      const bank = (i: number, x: number, y: number) =>
+        t.at(i, k * (t.width[t.idx(i)] + x), y);
+      ground.grid(
+        3,
+        count,
+        (u, v) => {
+          const i = start + Math.round(v * count),
+            span = i / t.n > 0.6 && i / t.n < 0.72 && !t.city;
+          return bank(
+            i,
+            [0, 2.5, 12, 37][Math.round(u * 3)],
+            -0.026 -
+              (span
+                ? u * 8
+                : t.city
+                  ? u * 0.8
+                  : k === 1
+                    ? -u * u * 11
+                    : u * u * 22),
+          );
+        },
+        t.city ? 0x383639 : 0xeeeae4,
+        3,
+        count * 0.39,
+      );
+      if (!t.city && k === 1) {
+        cliffs.grid(
+          14,
+          count * 2,
+          (u, v) => {
+            const i = start + v * count,
+              j = Math.floor(i);
+            const a =
+              2.5 +
+              1.7 * sin(i * 0.18) +
+              1.5 * cos(i * 0.42 + u * 4.5) +
+              rand() * 0.85 +
+              sin(u * 12 + i * 0.79);
+            const h =
+              i / t.n > 0.6 && i / t.n < 0.72
+                ? -14
+                : 13 + 5 * sin(i * 0.091) + 2 * cos(i * 0.47);
+            const x = 3.4 + u * 8 + a * 0.7;
+            return V.Lerp(
+              bank(j, x, u * h - 1),
+              bank(j + 1, x, u * h - 1),
+              i - j,
+            );
+          },
+          0xdedfe3,
+          1.54,
+          count * 0.193,
         );
-        if (i === start + 64 || i === t.n) continue;
-        add(
-          rail,
-          pos(0.12, 0.64),
-          0.22,
-          t.city ? 1.3 : 0.33,
-          3.32,
-          angle,
-          box,
-          grade,
-        );
-        if (!t.city) add(stone, pos(0.18, 0.35), 0.16, 0.83, 0.21, angle);
-        if (i % 5 === 0) add(mark, pos(0.08, 0.9), 0.18, 0.1, 0.12, angle);
-        if (i % 23 === 0 && !tunnel) {
-          add(rail, pos(0.7, 1.59), 0.09, 2.8, 0.09);
-          add(mark, pos(0.74, 2.44), 0.55, 0.95, 0.08, angle + 0.32);
+      }
+      for (let i = start; i < start + count; i++) {
+        const r = t.r(i),
+          a = Math.atan2(-r.z, r.x);
+        const at = (x: number, y: number) => bank(i, x, y);
+        const wall = (x: number, lo: number, hi: number, c: Paint) =>
+          features.quad(
+            at(x, lo),
+            bank(i + 1, x, lo),
+            bank(i + 1, x, hi),
+            at(x, hi),
+            c,
+          );
+        wall(0, -0.06, 0.135, 0x7a7b78);
+        if (t.city) {
+          wall(0.024, 0.12, 1.08, 0x555963);
+          wall(0.021, 0.79, 0.89, 0xcccac4);
+          wall(0.018, 1.06, 1.12, steel);
+        } else {
+          for (const y of [0.38, 0.52]) {
+            wall(0.04, y, y + 0.064, 0x5a5f64);
+            wall(0.034, y + 0.064, y + 0.119, steel);
+            wall(0.032, y + 0.119, y + 0.14, 0xc3c3be);
+          }
+          features.box(at(0.133, 0.412), 0.118, 0.824, 0.135, iron, a);
+          if (i % 4 === 0) {
+            features.box(at(0.12, 0.77), 0.135, 0.26, 0.09, 0xe9e4da, a);
+            features.box(at(0.12, 0.791), 0.135, 0.11, 0.112, [0xfe4c19, 1], a);
+          }
         }
-        if (tunnel) {
-          add(stone, pos(0.59, 3.2), 1.1, 7, 3.45, angle, box, grade);
-          if (side === 1)
-            add(stone, t.at(i, 0, 6.6), w * 2 + 1, 1, 3.45, angle, box, grade);
-          if (i % 3 === 0) add(light, pos(-1, 5.9), 0.34, 0.14, 2.8, angle);
+        if (t.tunnel(i)) {
+          wall(0.27, 0.13, 6.6, 0x464952);
+          wall(0.26, 1.41, 1.51, 0xf1b647);
+          if (k === 1) features.box(t.at(i, 0, 6.58), 23, 0.92, 3.68, iron, a);
+          if (i % 2 === 0)
+            features.box(at(-1.42, 6.008), 0.29, 0.12, 2.8, light, a);
         } else if (t.city) {
           if (i % 9 === 0) {
-            add(rail, pos(0.68, 4), 0.14, 8, 0.14);
-            add(light, pos(-0.45, 8), 2.47, 0.16, 0.41, angle);
-            if (i % 27 === 0) {
-              add(stone, pos(-1.6, 7.35), 0.48, 1.24, 0.39);
-              add(blue, pos(-1.6, 7), 0.28, 0.24, 0.45);
-            }
-          }
-          if (i % 21 === 0)
-            add(
-              ads[(i / 21) % 2],
-              pos(5, 7.2),
-              12,
-              3,
-              0.19,
-              angle - side * 0.89,
+            features.tube(
+              [at(0.54, 0.1), at(0.54, 7.6), at(-0.27, 8.2), at(-2.7, 8.2)],
+              0.081,
+              iron,
             );
-          if (i / t.n > 0.48 && i / t.n < 0.64) {
-            if (i % 6 === 0) {
-              add(stone, pos(10, 3), 10, 8, 17, angle);
-              add(rail, pos(9, 13), 1.7, 24, 1.7, angle, trunk);
-              add(mark, pos(9, 24), 1.72, 0.7, 1.72, angle, trunk);
+            features.box(at(-2.61, 8.09), 1.36, 0.14, 0.5, light, a);
+            if (i % 27 === 0) {
+              features.box(at(-2.63, 7.21), 0.51, 1.36, 0.367, 0x171b1e, a);
               for (let j = 0; j < 3; j++)
-                add(j === 1 ? blue : mark, pos(3, 1 + j * 2.1), 3, 2, 9, angle);
-            }
-          } else if (i % 7 === 0) {
-            const h = 27 + rand() ** 2 * 122;
-            add(tower, pos(17, h / 2 - 6), 18, h + 12, 17, angle);
-            add(tower, pos(49, 48), 28, 136 * rand() + 55, 24, angle);
-            if (i % 14 === 0)
-              add(side === 1 ? blue : mark, pos(7.8, 9), 0.48, 0.74, 16, angle);
-          }
-        } else if (!bridge) {
-          if (i / t.n < 0.6 || i / t.n > 0.72) {
-            for (let j = 0; j < 3; j++) {
-              if (side < 0 && i % 180 < 90) continue;
-              const x = 3 + rand() * 28,
-                y = x * (side > 0 ? 0.34 : -0.62),
-                h = 7 + rand() * 15,
-                dir = rand() * Math.PI;
-              for (let k = 0; k < 2; k++)
-                add(
-                  needles,
-                  pos(x, y + h * 0.45),
-                  h * 0.53,
-                  h,
-                  1,
-                  dir + (k * Math.PI) / 2,
-                  plane,
+                features.oval(
+                  at(-2.63, 6.8 + j * 0.39),
+                  0.136,
+                  0.136,
+                  0.225,
+                  j ? 0x272526 : [0x21ffaf, 1],
+                  8,
                 );
             }
           }
-          if (side > 0)
-            add(
-              stone,
-              pos(9, rand() * 3),
-              4 + rand() * 3,
-              5 + rand() * 6,
-              4,
-              rand(),
-              rock,
-            );
-        } else if (i % 10 === 0) add(stone, pos(0.3, -43), 1.5, 86, 2, angle);
+          if (i % 7 === 0) {
+            const h = 18 + rand() ** 1.7 * 124;
+            if (i / t.n > 0.48 && i / t.n < 0.64) {
+              features.box(at(14, 3), 18, 8, 20, iron, a);
+              features.tube([at(12, 0), at(12, 28)], 1.66, steel, 16);
+              for (let j = 0; j < 3; j++)
+                features.box(
+                  at(3.3, j * 2.31 + 1),
+                  3,
+                  2.26,
+                  16,
+                  j === 1 ? 0x19557a : 0x9f381d,
+                  a,
+                );
+            } else {
+              const hue = rand() > 0.48 ? 0xc8e6ff : 0xffdcc4;
+              for (const [x, y, w] of [
+                [14 + rand() * 7, h, 14 + rand() * 4],
+                [41, h * 1.34 + 30, 27],
+              ]) {
+                const base = at(x, -6),
+                  right = r.scale(w * 0.5),
+                  along = p(r.z, 0, -r.x).scale(9.64);
+                const pts = [
+                  base.add(right).add(along),
+                  base.subtract(right).add(along),
+                  base.subtract(right).subtract(along),
+                  base.add(right).subtract(along),
+                ];
+                for (let j = 0; j < 4; j++) {
+                  const b = pts[j],
+                    c = pts[(j + 1) % 4];
+                  buildings.quad(
+                    b,
+                    c,
+                    c.add(p(0, y, 0)),
+                    b.add(p(0, y, 0)),
+                    hue,
+                    1,
+                    y / 25,
+                  );
+                  features.box(b.add(p(0, y * 0.5, 0)), 0.33, y, 0.33, iron, a);
+                }
+                features.box(at(x, y - 6), w + 0.17, 0.58, 19.4, iron, a);
+              }
+              const neon: Paint = rand() > 0.5 ? [0xff346f, 1] : [0x39d5ff, 1];
+              features.box(at(5.29, 7), 0.13, 0.22, 18, neon, a);
+              features.box(at(5.29, 7.63), 0.13, 0.064, 18, neon, a);
+              features.box(at(5.35, 7.31), 0.11, 0.65, 18, iron, a);
+            }
+          }
+        } else if (i / t.n > 0.6 && i / t.n < 0.72) {
+          if (i % 12 === 0) features.box(at(0, -44), 1.64, 87, 2.27, iron, a);
+        } else {
+          for (let j = 0; j < 4; j++) {
+            const x = 2.1 + rand() * 28;
+            if (k < 0 && sin(i * 0.036 + 0.44) > 0.14 && x < 24) continue;
+            if (k > 0 && sin(i * 0.057) > 0.56 && x < 12) continue;
+            const base = at(x, k > 0 ? x * 0.31 - 1.8 : -x * 0.72 - 1.7);
+            const h = (5 + rand() * 13) * (k < 0 && x > 23 ? 0.69 : 1.23);
+            for (const angle of [a + 0.36, a + 1.79]) {
+              const lateral = p(
+                cos(angle) * h * 0.265,
+                0,
+                -sin(angle) * h * 0.265,
+              );
+              const l = base.add(lateral),
+                b = base.subtract(lateral);
+              trees.quad(
+                b,
+                l,
+                l.add(p(0, h, 0)),
+                b.add(p(0, h, 0)),
+                j % 2 ? 0xa2aea9 : 0xe3e0d5,
+              );
+            }
+          }
+        }
       }
     }
-    const section = surface(rows, road);
-    section.geometry.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
-    section.receiveShadow = true;
-    group.add(section);
-    slopes.forEach((a) => {
-      const mesh = surface(a, t.city ? stone : grass);
-      mesh.geometry.setAttribute(
-        "uv",
-        new T.Float32BufferAttribute(
-          a.flatMap((row, i) => row.flatMap((_, j) => [j * 0.9, i * 0.23])),
-          2,
-        ),
-      );
-      group.add(mesh);
-    });
-    batches.forEach((gs, m) =>
-      gs.forEach((arr, g) => {
-        const inst = new T.InstancedMesh(g, m, arr.length);
-        arr.forEach((x, i) => inst.setMatrixAt(i, x));
-        inst.castShadow = g === plane || m === tower || m === stone;
-        group.add(inst);
-      }),
-    );
+    for (const [batch, mat] of [
+      [features, flat],
+      [ground, grass],
+      [trees, pine],
+      [cliffs, rock],
+      [buildings, tower],
+    ] as const)
+      if (batch.indices.length) batch.build(mat, group);
   }
   if (!t.city) {
-    const falls = new T.MeshStandardMaterial({
-      map: waterfall,
-      transparent: true,
-      opacity: 0.83,
-      roughness: 0.21,
-    });
-    for (const i of [38, Math.floor(t.n * 0.67)]) {
-      const base = t.at(i, -94, -65 - t.p(i).y);
-      for (let j = 0; j < 6; j++)
-        part(
-          scene,
-          rock,
-          stone,
-          base.x - 25,
-          base.y + 20,
-          base.z + j * 15 - 40,
-          22,
-          64 + rand() * 16,
-          20,
-        );
-      for (let j = 0; j < 9; j++)
-        part(
-          scene,
-          trunk,
-          falls,
-          base.x + rand() * 3,
-          base.y + 39,
-          base.z + j * 1.3,
-          2,
-          78 + rand() * 5,
-          1.8,
-        );
-    }
-    const lake = metal(0x247890, 0.43, 0.21);
-    part(scene, box, lake, 240, -65, 0, 3700, 1, 3700);
-    const peaks = new T.PlaneGeometry(6800, 6800, 152, 152);
-    peaks.rotateX(-Math.PI / 2);
-    const attr = peaks.attributes.position,
-      colors = [];
-    for (let i = 0; i < attr.count; i++) {
-      const x = attr.getX(i),
-        z = attr.getZ(i),
-        d = Math.hypot(x, z),
-        height =
-          d < 830
-            ? -100
-            : (d - 850) *
-                (0.44 +
-                  0.18 * Math.sin(x / 187) * Math.sin(z / 199) +
-                  0.12 * Math.cos(z / 87)) +
-              rand() * 130 -
-              120;
-      attr.setY(i, height);
-      colors.push(
-        ...new T.Color(
-          height > 490 + rand() * 165
-            ? 0xeff4ff
-            : height < 180
-              ? 0x303f39
-              : 0x717171,
-        ).toArray(),
+    // Nested, irregular foothills give the lake a physical shoreline and parallax.
+    const ridge = new Batch();
+    for (let j = 0; j < 3; j++) {
+      ridge.grid(
+        420,
+        10,
+        (u, v) => {
+          const a = u * 2 * pi,
+            r = 810 + j * 152 + sin(a * 9) * 36 + sin(a * 23) * 14 + v * 92;
+          const h =
+            91 +
+            34 * j +
+            sin(5 * a + 2 * j) * 49 +
+            sin(13 * a + j) * 24 +
+            sin(a * 35) * 5;
+          return p(310 + r * sin(a), -82 + v * h + rand() * 6, r * cos(a));
+        },
+        j === 0 ? 0x405657 : 0x617882,
+        74,
+        4,
       );
     }
-    peaks.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
-    peaks.computeVertexNormals();
-    const uv = peaks.attributes.uv;
-    for (let j = 0; j < uv.count; j++)
-      uv.setXY(j, uv.getX(j) * 64, uv.getY(j) * 64);
-    const mountain = new T.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 1,
-      map: noise,
-    });
-    mountain.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader.replace(
-        "#include <fog_vertex>",
-        "#include <fog_vertex>\nvFogDepth*=.105;",
-      );
-    };
-    part(scene, peaks, mountain, 300);
+    ridge.build(studio.mat("RIDGE", "grass"));
+    new Batch()
+      .box(p(0, -71, 0), 2300, 1, 2300, 0xffffff)
+      .build(studio.mat("LAKE"));
+    const falls = new Batch();
+    for (const i of [148, 705]) {
+      const base = t.at(i, -76, -t.p(i).y - 71);
+      for (let j = 0; j < 7; j++)
+        falls.tube(
+          [base.add(p(j, 0, 0)), base.add(p(j + 1, 77 + rand() * 4, 3))],
+          0.9,
+          0xa5cad9,
+        );
+    }
+    falls.build(flat);
   } else {
-    part(scene, box, stone, 300, -25, 0, 3500, 1, 3500);
-    for (let j = 0; j < 4; j++) {
-      part(
-        scene,
-        box,
-        stone,
-        250,
-        22 + j * 2,
-        100 + j * 15,
-        1700,
-        2,
-        13,
-      ).rotation.y = 0.34;
-    }
+    const loop = new Batch();
+    for (let j = 0; j < 3; j++)
+      loop.box(p(310, 22 + j * 4, 85 + j * 12), 1480, 1.41, 11, iron, 0.35);
+    loop.build(flat);
   }
-  for (let cp = 1; cp <= 8; cp++) {
-    const i = Math.round((cp * t.n) / 8) % t.n;
-    const name = cp === 8 ? "APEX    /    FINISH" : "CHECKPOINT    " + cp;
-    const sign = new T.MeshBasicMaterial({
-      map: canvasTexture(512, 64, (c) => {
-        c.fillStyle = "#14171c";
-        c.fillRect(0, 0, 512, 64);
-        c.fillStyle = "#ff591d";
-        c.fillRect(0, 59, 512, 5);
-        c.font = "italic bold 37px sans-serif";
-        c.textAlign = "center";
-        c.fillStyle = "white";
-        c.fillText(name, 256, 45);
-      }),
+  const gates = new Batch();
+  for (let j = 1; j <= 8; j++) {
+    const i = t.idx((t.n * j) / 8),
+      w = t.width[i],
+      z = 5.2;
+    for (let k of [-1, 1])
+      gates.box(t.at(i, w * k, z / 2), 0.18, z, 0.18, iron);
+    new Batch()
+      .quad(
+        t.at(i, -w, z - 0.57),
+        t.at(i, w, z - 0.57),
+        t.at(i, w, z + 0.57),
+        t.at(i, -w, z + 0.57),
+      )
+      .build(j === 8 ? finish : sign);
+  }
+  for (let j = -14; j < 14; j++)
+    for (let k = 0; k < 2; k++) {
+      const pos = t.at(0, ((j + 0.5) * t.width[0]) / 14, 0.022);
+      pos.z += k * 0.47;
+      gates.box(
+        pos,
+        t.width[0] / 14,
+        0.02,
+        0.47,
+        (j + k) % 2 ? 0xe3dfd6 : 0x28282b,
+      );
+    }
+  gates.build(flat);
+  const rain = new Batch();
+  for (let j = 0; j < 3700; j++) {
+    const origin = p(rand() * 36, rand() * 36, rand() * 36);
+    rain.grid(1, 1, () => origin);
+  }
+  const drops = rain.build(studio.mat("RAIN", undefined, true));
+  drops.alwaysSelectAsActiveMesh = true;
+  return (i: number, limit: number, precipitation: boolean) => {
+    drops.setEnabled(precipitation && !t.tunnel(i));
+    chunks.forEach((c, j) => {
+      const delta = Math.abs(t.idx(i) - j * step - step / 2);
+      c.setEnabled(Math.min(delta, t.n - delta) * 3 < limit + 85);
     });
-    const r = t.r(i),
-      angle = Math.atan2(-r.z, r.x);
-    for (const side of [-1, 1]) {
-      const p = t.at(i, (t.width[i] - 0.025) * side, 2.63);
-      part(scene, box, rail, p.x, p.y, p.z, 0.17, 5.26, 0.18);
-    }
-    const p = t.at(i, 0, 5.25);
-    part(
-      scene,
-      box,
-      sign,
-      p.x,
-      p.y,
-      p.z,
-      2 * t.width[i] + 0.24,
-      1.26,
-      0.135,
-    ).rotation.y = angle;
-  }
-  const stripe = canvasTexture(512, 64, (c) => {
-    for (let x = 0; x < 16; x++)
-      for (let y = 0; y < 2; y++) {
-        c.fillStyle = (x + y) % 2 ? "white" : "black";
-        c.fillRect(x * 32, y * 32, 32, 32);
-      }
-  });
-  const line = part(
-    scene,
-    box,
-    new T.MeshBasicMaterial({ map: stripe }),
-    0,
-    0.023,
-    0,
-    t.width[0] * 2,
-    0.02,
-    1.4,
-  );
-  line.rotation.x = Math.asin(t.p(1).y / t.step);
-  return {
-    uniforms,
-    update(i: number, night: number, distance: number) {
-      chunks.forEach((g, j) => {
-        const d = Math.abs(t.idx(i) - (j * 64 + 32));
-        g.visible = Math.min(d, t.n - d) * 3 < distance + 120;
-      });
-      waterfall.offset.y = uniforms.clock.value * 0.85;
-      tower.emissiveIntensity = 0.06 + night;
-      light.color.setScalar(0.7 + night * 3);
-      uniforms.night.value = night;
-    },
   };
 }

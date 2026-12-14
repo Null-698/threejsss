@@ -1,5 +1,11 @@
-The included Draco decoder and Basis Universal transcoder in lib/ are from the Three.js distribution.
-Draco, Copyright Google Inc., and Basis Universal, Copyright Binomial LLC, are distributed under the Apache License 2.0.
-https://github.com/google/draco
-https://github.com/BinomialLLC/basis_universal
-The car geometry, procedural scenery, synthesized sounds, AI-generated menu artwork and pine cutout were made for this project.
+Rendering engine: Babylon.js, Apache License 2.0. See babylon.md.
+https://github.com/BabylonJS/Babylon.js
+
+CC0 assets from Poly Haven, converted to WebP and resized for the web:
+Asphalt 02 – Rob Tuytel, https://polyhaven.com/a/asphalt_02 (road and normal)
+Aerial Grass Rock – Rob Tuytel, https://polyhaven.com/a/aerial_grass_rock (grass)
+Rock Face 03 – Dario Barresi and Rico Cilliers, https://polyhaven.com/a/rock_face_03 (cliff)
+Urban Street 01 – Andreas Mischok, https://polyhaven.com/a/urban_street_01 (chrome)
+https://polyhaven.com/license
+
+The car geometry, procedural scenery, synthesized sounds, AI-generated menu artwork, pine cutout, distant alpine panorama and night facade textures were created for this project.

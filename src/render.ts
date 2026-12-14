@@ -1,57 +1,32 @@
-import * as T from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { assets } from "./assets";
-import { car, part, metal, box, lit } from "./car";
-import { s, mix, clamp } from "./data";
-import { atmosphere, Climate } from "./weather";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
+import { Studio } from "./assets";
+import { V, point as p, Batch, cos, sin } from "./mesh";
+import { Quaternion, Matrix } from "@babylonjs/core/Maths/math.vector";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { car } from "./car";
 import { scenery } from "./world";
+import { s, clamp, mix } from "./data";
+import { Climate } from "./weather";
 import type { Vehicle } from "./physics";
-function context(canvas: HTMLCanvasElement) {
-  const renderer = new T.WebGLRenderer({
-    canvas,
-    powerPreference: "high-performance",
-    antialias: !navigator.maxTouchPoints,
-  });
-  renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.14;
-  const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(47, 1, 0.045, 4100);
-  const env = new RoomEnvironment(),
-    gen = new T.PMREMGenerator(renderer),
-    target = gen.fromScene(env);
-  scene.environment = target.texture;
-  env.dispose();
-  gen.dispose();
-  function dispose() {
-    const resources = new Set<any>();
-    scene.traverse((o: any) => {
-      if (o.geometry) resources.add(o.geometry);
-      if (o.material) {
-        resources.add(o.material);
-        if (o.material.map) resources.add(o.material.map);
-      }
-      o.dispose?.();
-    });
-    resources.forEach((x) => x.dispose());
-    target.dispose();
-    renderer.dispose();
-  }
-  return { renderer, scene, camera, dispose };
-}
+
 export function preview() {
   const canvas = document.createElement("canvas");
   document.querySelector(".Garage")!.append(canvas);
-  const { scene, camera, renderer, dispose } = context(canvas);
-  renderer.setClearColor(0x141b24);
-  const m = car(s.car);
-  scene.add(m.group);
-  part(scene, box, metal(0x282e38, 0.35, 0.48), 0, -0.06, 0, 100, 0.1, 100);
-  scene.fog = new T.Fog(0x141b24, 6, 18);
-  const sun = new T.DirectionalLight(0xfff6ea, 3.5);
-  sun.position.set(3, 6, -5);
-  scene.add(sun, new T.HemisphereLight(0xffffff, 0x575e63, 1.25));
-  camera.fov = 35;
-  let a = 0.86,
+  const studio = new Studio(canvas, false, true),
+    { camera, scene } = studio;
+  const model = car(studio, s.car);
+  model.inside?.setEnabled(false);
+  model.steering.setEnabled(false);
+  new Batch()
+    .box(p(0, -0.12, 0), 130, 0.22, 130, 0xffffff)
+    .build(studio.mat("FLOOR"));
+  const w = new Climate();
+  w.day = 1;
+  w.cloud = 0;
+  w.hour = 16;
+  camera.fov = 0.6;
+  let a = 0.88,
     id = 0,
     last = 0;
   canvas.onpointerdown = (e) => {
@@ -60,369 +35,308 @@ export function preview() {
   };
   canvas.onpointermove = (e) => {
     if (canvas.hasPointerCapture(e.pointerId)) {
-      a += (e.clientX - last) * 0.01;
+      a += (e.clientX - last) * 0.012;
       last = e.clientX;
     }
   };
-  function draw() {
-    const w = canvas.clientWidth,
-      h = canvas.clientHeight;
-    if (canvas.width !== w || canvas.height !== h)
-      renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    const d = Math.max(5.1, 8.45 / camera.aspect);
-    camera.position.set(Math.sin(a) * d, 1.95, -Math.cos(a) * d);
-    camera.lookAt(0, 0.64, 0);
-    renderer.render(scene, camera);
+  const draw = () => {
+    studio.resize(Math.min(devicePixelRatio, 1.75));
+    const d = Math.max(5.33, (8.92 * canvas.height) / canvas.width);
+    camera.position.set(sin(a) * d, 1.64, -cos(a) * d);
+    camera.setTarget(p(0, 0.616, 0));
+    studio.lighting(w, [V.Zero()], p(0, 0, -1), 0, 0, false, 300);
+    scene.render();
     id = requestAnimationFrame(draw);
-  }
+  };
   draw();
   return () => {
     cancelAnimationFrame(id);
-    dispose();
-    renderer.forceContextLoss();
+    studio.dispose();
     canvas.remove();
   };
 }
 export async function render(field: Vehicle[], ghost: boolean) {
-  const canvas = document.querySelector<HTMLCanvasElement>("#view")!,
-    { renderer, scene, camera, dispose } = context(canvas);
   const v = field[0],
     t = v.t,
-    sky = atmosphere(scene),
-    loaded = await assets(renderer, t.city),
-    land = scenery(scene, t, loaded.pine);
-  const models = field.map((v, i) => {
-    const m = car(v.car, !i);
-    scene.add(m.group);
+    canvas = document.querySelector<HTMLCanvasElement>("#view")!;
+  const studio = new Studio(canvas, t.city),
+    { camera, scene } = studio;
+  const updateWorld = scenery(studio, t);
+  const models = field.map((o, i) => car(studio, o.car, !i)),
+    player = models[0],
+    phantom = ghost ? car(studio, v.car, false, true) : undefined;
+  const dash = new DynamicTexture(
+      "instruments",
+      { width: 512, height: 128 },
+      scene,
+      false,
+    ),
+    ctx = dash.getContext();
+  const gauges = new Batch()
+    .quad(
+      p(-0.57, 0.826, -0.388),
+      p(-0.168, 0.826, -0.388),
+      p(-0.168, 0.943, -0.388),
+      p(-0.57, 0.943, -0.388),
+    )
+    .build(studio.mat("DECAL").setTexture("base", dash), player.shell);
+  const back = new FreeCamera("rear", V.Zero(), scene);
+  back.inputs.clear();
+  back.fov = 0.485;
+  back.minZ = 0.16;
+  back.maxZ = 2600;
+  const capture = new RenderTargetTexture(
+    "rear-view",
+    { width: 384, height: 96 },
+    scene,
+    false,
+  );
+  capture.activeCamera = back;
+  capture.refreshRate = 4;
+  capture.renderList = scene.meshes.filter(
+    (m) => !m.isDescendantOf(player.root),
+  );
+  capture.onBeforeRenderObservable.add(() => {
+    for (const m of studio.materials) m.setVector3("eye", back.position);
+  });
+  capture.onAfterRenderObservable.add(() => {
+    for (const m of studio.materials) m.setVector3("eye", camera.position);
+  });
+  const mirror = new Batch()
+    .quad(
+      p(0.045, 1.193, -0.32),
+      p(-0.225, 1.193, -0.32),
+      p(-0.225, 1.259, -0.32),
+      p(0.045, 1.259, -0.32),
+    )
+    .build(studio.mat("DECAL").setTexture("base", capture), player.shell);
+  const frame = new Batch()
+    .box(p(-0.09, 1.226, -0.331), 0.286, 0.084, 0.019, 0x0f1012)
+    .box(p(-0.09, 1.299, -0.331), 0.023, 0.073, 0.019, 0x121316)
+    .build(studio.mat("FLAT"), player.shell);
+  const marks = new Batch()
+    .box(V.Zero(), 0.215, 0.009, 1.32, 0x383734)
+    .build(studio.mat("FLAT"));
+  marks.isVisible = false;
+  const tireMarks = Array.from({ length: 190 }, (_, i) => {
+    const m = marks.clone("track" + i);
+    m.setEnabled(false);
+    m.isVisible = true;
     return m;
   });
-  const lods = field.map((o) => {
-    const obj = loaded.cars.getObjectByName("lod" + o.car)!.clone();
-    scene.add(obj);
-    return obj;
-  });
-  const player = models[0],
-    phantom = ghost ? car(s.car, false) : undefined;
-  if (phantom) {
-    phantom.group.traverse((o) => {
-      if (o instanceof T.Mesh) {
-        o.material.transparent = true;
-        o.material.opacity = 0.29;
-        o.material.depthWrite = false;
-      }
-    });
-    scene.add(phantom.group);
-  }
-  const dash = document.createElement("canvas");
-  dash.width = 384;
-  dash.height = 108;
-  const ctx = dash.getContext("2d")!,
-    display = new T.CanvasTexture(dash);
-  display.colorSpace = T.SRGBColorSpace;
-  const gauges = part(
-    player.shell,
-    new T.PlaneGeometry(0.433, 0.122),
-    new T.MeshBasicMaterial({ map: display, toneMapped: false }),
-    -0.37,
-    0.891,
-    -0.474,
-  );
-  const cabin = part(
-    player.shell,
-    box,
-    metal(0x171b22, 0.15, 0.69),
-    0,
-    0.426,
-    -0.63,
-    1.86,
-    0.622,
-    0.675,
-  );
-  cabin.rotation.x = -0.071;
-  const mirrorCamera = new T.PerspectiveCamera(44, 4, 0.1, 225),
-    mirrorTarget = new T.WebGLRenderTarget(384, 96);
-  mirrorTarget.texture.repeat.x = -1;
-  mirrorTarget.texture.offset.x = 1;
-  const mirror = part(
-    player.shell,
-    new T.PlaneGeometry(0.289, 0.073),
-    new T.MeshBasicMaterial({ map: mirrorTarget.texture }),
-    -0.09,
-    1.148,
-    -0.306,
-  );
-  const frameMat = metal(0x101010);
-  const mirrorFrame = part(
-    player.shell,
-    box,
-    frameMat,
-    -0.09,
-    1.148,
-    -0.32,
-    0.312,
-    0.092,
-    0.024,
-  );
-  const stem = part(
-    player.shell,
-    box,
-    frameMat,
-    -0.09,
-    1.219,
-    -0.32,
-    0.025,
-    0.103,
-    0.024,
-  );
-  const head = new T.SpotLight(0xfff4cc, 0, 90, 0.45, 0.56, 1.4);
-  head.position.set(0, 0.79, -2.32);
-  head.target.position.set(0, -1, -24);
-  player.group.add(head, head.target);
-  const trackMat = lit(0x29292d);
-  trackMat.transparent = true;
-  const tracks = new T.InstancedMesh(box, trackMat, 320),
-    dust = new T.InstancedMesh(
-      new T.SphereGeometry(1, 5, 4),
-      lit(0xe6eef4),
-      100,
+  let count = 0;
+  const spray = new Batch();
+  for (let j = 0; j < 54; j++) {
+    const x = (j % 2 ? 1 : -1) * (0.775 + Math.random() * 0.25),
+      z = Math.random() ** 2 * 4;
+    spray.oval(
+      p(x, 0.13 + Math.random() * z * 0.16, 1.64 + z),
+      0.023,
+      0.023,
+      0.095,
+      0xb9ccd5,
+      5,
     );
-  tracks.frustumCulled = dust.frustumCulled = false;
-  scene.add(tracks, dust);
-  const tmp = new T.Object3D(),
-    last = new T.Vector3(),
-    follow = new T.Vector3();
-  const studio = scene.environment;
-  const probe = new T.WebGLCubeRenderTarget(64, {
-      type: T.HalfFloatType,
-      generateMipmaps: true,
-      minFilter: T.LinearMipmapLinearFilter,
-    }),
-    cube = new T.CubeCamera(0.2, 800, probe);
-  let cnt = 0,
-    frame = 0,
-    angle = 0,
-    scale = 1,
+  }
+  const mist = spray.build(studio.mat("SPRAY", undefined, true), player.root);
+  let frames = 0,
     measure = 0,
-    frames = 0,
+    scale = 1,
+    preset = s.quality,
     q = s.quality || (navigator.maxTouchPoints ? 2 : 3),
-    preset = s.quality;
-  renderer.shadowMap.type = T.PCFSoftShadowMap;
+    prev = -1;
+  const follow = V.Zero(),
+    last = V.Zero();
   function place(m: typeof player, x: number, z: number, a: number, i: number) {
-    const p = t.p(i),
+    const center = t.p(i),
       r = t.r(i),
       pitch = Math.asin(
         clamp((t.p(i + 1).y - t.p(i - 1).y) / (2 * t.step), -0.45, 0.45),
       ),
       da = a - Math.atan2(-r.z, r.x);
-    m.group.position.set(
+    m.root.position.set(
       x,
-      p.y + ((x - p.x) * r.z - (z - p.z) * r.x) * Math.tan(pitch) + 0.018,
+      center.y +
+        ((x - center.x) * r.z - (z - center.z) * r.x) * Math.tan(pitch) +
+        0.012,
       z,
     );
-    m.group.rotation.set(pitch * Math.cos(da), a, -pitch * Math.sin(da), "YXZ");
+    m.root.rotationQuaternion = Quaternion.RotationYawPitchRoll(
+      a,
+      pitch * cos(da),
+      -pitch * sin(da),
+    );
   }
-  function draw(w: Climate, cam: number, beams: number, d: number, k: number) {
-    if (preset !== s.quality) {
+  const draw = (
+    w: Climate,
+    cam: number,
+    beams: number,
+    d: number,
+    k: number,
+  ) => {
+    if (s.quality !== preset) {
+      q = s.quality || 2;
       preset = s.quality;
-      q = preset || 2;
       scale = 1;
     }
     measure += d;
     frames++;
     if (measure > 2) {
       if (!preset) {
-        if (frames / measure < 34) {
-          scale = Math.max(0.55, scale - 0.12);
+        if (frames / measure < 32) {
+          scale = Math.max(0.66, scale - 0.11);
           q = Math.max(1, q - 1);
-        } else if (frames / measure > 55) {
-          scale = Math.min(1, scale + 0.05);
+        }
+        if (frames / measure > 54) {
+          scale = Math.min(1, scale + 0.06);
           if (scale === 1) q = Math.min(3, q + 1);
         }
       }
-      measure = frames = 0;
+      frames = measure = 0;
     }
-    const ratio = scale * Math.min(devicePixelRatio, [1, 0.78, 1, 1.35, 2][q]);
-    const width = Math.floor(innerWidth * ratio),
-      height = Math.floor(innerHeight * ratio);
-    if (canvas.width !== width || canvas.height !== height) {
-      renderer.setSize(width, height, false);
-      camera.aspect = width / height;
-    }
-    renderer.shadowMap.enabled = q > 1;
-    const res = [0, 256, 512, 1024, 2048][q];
-    if (sky.sun.shadow.mapSize.x !== res) {
-      sky.sun.shadow.mapSize.set(res, res);
-      sky.sun.shadow.map?.dispose();
-      sky.sun.shadow.map = null;
-    }
-    const limit = [0, 260, 390, 610, 870][q];
+    studio.resize(
+      scale * Math.min(devicePixelRatio, [1, 0.92, 1.33, 1.67, 2][q]),
+    );
+    const limit = [0, 270, 391, 590, 810][q];
+    const tunnel = t.tunnel(v.i),
+      headlights = beams || +(w.day < 0.72 || w.fog > 0.002 || tunnel),
+      speed = Math.abs(v.speed);
     field.forEach((o, j) => {
       const m = models[j],
-        { pose: p, prev: b } = o;
-      place(m, mix(b.x, p.x, k), mix(b.z, p.z, k), mix(b.a, p.a, k), o.i);
-      m.red.color.set(o.braking ? 0xff5536 : 0xb60816);
-      m.reverse.color.set(o.gear < 0 ? 0xffffff : 0x393943);
-      const low = lods[j];
-      low.visible =
-        j > 0 &&
-        m.group.position.distanceTo(player.group.position) > (q < 3 ? 12 : 44);
-      m.group.visible = !low.visible;
-      if (j) {
-        low.position.copy(m.group.position);
-        low.quaternion.copy(m.group.quaternion);
-        return;
-      }
-      const spring = o.wheels.map((w) => w.spring);
-      m.shell.rotation.z =
-        (spring[0] + spring[2] - spring[1] - spring[3]) * 0.22;
-      m.shell.rotation.x =
-        (spring[2] + spring[3] - spring[0] - spring[1]) * 0.18;
-      m.wheels.forEach((wheel, j) => {
-        wheel.rotation.x = -o.wheels[[0, 2, 1, 3][j]].spin;
-        wheel.parent!.rotation.y = j % 2 ? 0 : -o.steer;
+        { prev: b, pose: h } = o;
+      place(m, mix(b.x, h.x, k), mix(b.z, h.z, k), mix(b.a, h.a, k), o.i);
+      m.lights(o.braking, o.gear < 0, !!headlights);
+      if (j)
+        m.root.setEnabled(
+          V.DistanceSquared(m.root.position, player.root.position) <
+            limit * limit,
+        );
+      const [a1, a2, a3, a4] = o.wheels.map((w) => w.spring);
+      m.shell.rotation.z = (a1 + a3 - a2 - a4) * 0.22;
+      m.shell.rotation.x = (a3 + a4 - a1 - a2) * 0.18;
+      m.wheels.forEach((wheel, i) => {
+        wheel.rotation.x = -o.wheels[i].spin;
+        (wheel.parent as typeof m.root).rotation.y = i < 2 ? -o.steer : 0;
       });
       m.steering.rotation.z = -o.steer * 3;
     });
-    const pos = player.group.position,
-      rot = player.group.quaternion,
-      speed = Math.abs(v.speed),
-      tunnel = t.tunnel(v.i);
-    const forward = new T.Vector3(0, 0, -1).applyQuaternion(rot);
+    const pos = player.root.position,
+      rot = player.root.rotationQuaternion!,
+      matrix = Matrix.FromQuaternionToRef(rot, Matrix.Identity());
     const local = (x: number, y: number, z: number) =>
-      new T.Vector3(x, y, z).applyQuaternion(rot).add(pos);
-    const lights = beams || w.day < 0.7 || w.fog > 0.002 || tunnel;
-    head.intensity = lights ? (beams === 2 ? 450 : 165) : 0;
-    head.distance = beams === 2 ? 150 : 74;
-    player.white.color.set(lights ? 0xffffff : 0x94acbc);
-    player.body.visible = player.glass.visible = cam !== 1;
-    gauges.visible = cabin.visible = cam === 1;
-    mirrorFrame.visible = stem.visible = mirror.visible = cam === 1 && q >= 3;
-    if (cam === 1) {
-      ctx.fillStyle = "#090d17";
-      ctx.fillRect(0, 0, 384, 108);
-      ctx.fillStyle = "white";
-      ctx.font = "bold 53px sans-serif";
-      ctx.fillText(Math.round(speed * 3.6) + "", 23, 80);
-      ctx.fillStyle = "#ff6a33";
-      ctx.fillText(String(v.gear < 0 ? "R" : v.gear || "N"), 176, 80);
-      ctx.font = "bold 30px sans-serif";
-      ctx.fillStyle = "#d6e7ff";
-      ctx.fillText(Math.round(v.rpm) + "", 261, 76);
-      ctx.fillStyle = "#ff5822";
-      ctx.fillRect(5, 10, v.rpm / 21, 11);
-      display.needsUpdate = true;
-    }
-    if (!frame || cam !== angle) follow.copy(forward);
-    follow.lerp(forward, 1 - Math.exp(-9 * d)).normalize();
-    angle = cam;
+      V.TransformCoordinates(p(x, y, z), matrix).add(pos);
+    const forward = local(0, 0, -1).subtract(pos);
+    if (prev !== cam) follow.copyFrom(forward);
+    V.LerpToRef(follow, forward, 1 - Math.exp(-d * 9), follow);
+    follow.normalize();
+    prev = cam;
+    player.outer.forEach((m) => m.setEnabled(cam !== 1));
+    player.inside?.setEnabled(cam === 1);
+    player.steering.setEnabled(cam === 1);
+    gauges.setEnabled(cam === 1);
+    const aspect = canvas.width / canvas.height;
     camera.fov =
-      (cam === 1 ? 77 : 58) +
-      speed * 0.24 +
-      Math.max(0, 1.25 - camera.aspect) * 26;
-    camera.updateProjectionMatrix();
+      (cam === 1 ? 1.23 : cam === 4 ? 0.51 : 0.818) +
+      speed * 0.0026 +
+      Math.max(0, 1.51 - aspect) * 0.546;
     if (cam === 0) {
-      camera.position.copy(pos).addScaledVector(follow, -6.9 - speed * 0.019);
-      camera.position.y += 2.44 + v.az * 0.011;
-      camera.lookAt(
-        pos
-          .clone()
-          .addScaledVector(follow, 12)
-          .add(new T.Vector3(0, 0.64, 0)),
-      );
+      camera.position.copyFrom(pos.add(follow.scale(-6.48 - speed * 0.017)));
+      camera.position.y += 2.14 + v.az * 0.012;
+      camera.setTarget(pos.add(follow.scale(12)).add(p(0, 0.355, 0)));
     } else if (cam === 4) {
-      camera.position.copy(t.at(Math.floor((v.i + 4) / 19) * 19 + 16, 4, 2.3));
-      camera.lookAt(pos);
+      camera.position.copyFrom(
+        t.at(Math.floor((v.i + 4) / 19) * 19 + 16, 4, 2.3),
+      );
+      camera.setTarget(pos.add(p(0, 0.53, 0)));
     } else {
       const x = cam === 1 ? -0.37 : 0;
-      camera.position.copy(
+      camera.position.copyFrom(
         local(
           x,
           cam === 1
-            ? 1.033 + player.shell.rotation.x * 0.3
+            ? 1.104 + player.shell.rotation.x * 0.3
             : cam === 2
-              ? 0.99
+              ? 0.995
               : 0.42,
-          cam === 1 ? 0.145 : cam === 2 ? -1.19 : -2.29,
+          cam === 1 ? 0.125 : cam === 2 ? -1.19 : -2.29,
         ),
       );
-      camera.lookAt(local(x, cam === 1 ? 0.92 : 0.67, -28));
+      camera.setTarget(local(x, cam === 1 ? -1.82 : 0.61, -28));
     }
-    sky.update(w, pos, tunnel, limit);
-    land.update(v.i, 1 - w.day, limit);
-    land.uniforms.speed.value = speed;
-    land.uniforms.wet.value = w.wet;
-    land.uniforms.snow.value = w.snow;
-    land.uniforms.clock.value = w.clock;
-    scene.environmentIntensity = 0.24 + w.day * 0.63;
-    if (q >= 3 && frame % 60 === 2) {
-      player.group.visible = false;
-      cube.position.copy(pos);
-      cube.position.y += 1;
-      scene.environment = studio;
-      cube.update(renderer, scene);
-      scene.environment = probe.texture;
-      player.group.visible = true;
+    const hasMirror = cam === 1 && q >= 3;
+    mirror.setEnabled(hasMirror);
+    frame.setEnabled(hasMirror);
+    if (hasMirror) {
+      back.position.copyFrom(local(0, 1.37, 2.3));
+      back.setTarget(local(0, 1.04, 20));
+      if (!scene.customRenderTargets.length)
+        scene.customRenderTargets.push(capture);
+    } else scene.customRenderTargets.length = 0;
+    if (cam === 1) {
+      ctx.fillStyle = "#090d15";
+      ctx.fillRect(0, 0, 512, 128);
+      ctx.fillStyle = "#ff6825";
+      ctx.fillRect(8, 8, v.rpm / 16, 9);
+      for (let i = 0; i < 39; i++) {
+        ctx.fillStyle = i < 34 ? "#839394" : "#ff5343";
+        ctx.fillRect(10 + i * 12.8, 21, 2, i % 5 ? 4 : 9);
+      }
+      ctx.font = "bold 14px sans-serif";
+      ctx.fillStyle = "#9bafc8";
+      ctx.fillText("KM/H", 44, 117);
+      ctx.fillText("GEAR", 225, 117);
+      ctx.fillText("RPM", 367, 117);
+      ctx.font = "bold 70px sans-serif";
+      ctx.fillStyle = "white";
+      ctx.fillText(Math.round(speed * 3.6) + "", 28, 96);
+      ctx.fillStyle = "#ff6329";
+      ctx.fillText(v.gear < 0 ? "R" : String(v.gear || "N"), 222, 96);
+      ctx.font = "bold 41px sans-serif";
+      ctx.fillStyle = "#e6f7ff";
+      ctx.fillText(Math.round(v.rpm) + "", 351, 92);
+      dash.update();
     }
-    const marking = w.snow > 0.14 || Math.abs(v.slide) > 0.16 || v.braking;
-    trackMat.opacity = 0.45;
-    if (last.distanceTo(pos) > 0.63) {
-      if (marking)
-        for (let side of [-1, 1]) {
-          tmp.position.copy(local(side * 0.82, 0.025, 1.28));
-          tmp.quaternion.copy(rot);
-          tmp.scale.set(0.25, 0.009, 1.35);
-          tmp.updateMatrix();
-          tracks.setMatrixAt(cnt++ % 320, tmp.matrix);
-          tracks.instanceMatrix.needsUpdate = true;
+    mist.setEnabled(speed > 4 && !tunnel && w.snow + w.wet > 0.2);
+    mist.scaling.y = 0.48 + speed * 0.019 + Math.random() * 0.4;
+    mist.scaling.x = 0.97 + Math.random() * 0.09;
+    if (V.Distance(last, pos) > 0.59) {
+      if (w.snow > 0.12 || Math.abs(v.slide) > 0.16 || v.braking)
+        for (let k of [-1, 1]) {
+          const m = tireMarks[count++ % tireMarks.length];
+          m.setEnabled(true);
+          m.position.copyFrom(local(0.83 * k, 0.027, 1.31));
+          m.rotationQuaternion = rot.clone();
         }
-      last.copy(pos);
+      last.copyFrom(pos);
     }
-    tracks.count = Math.min(320, cnt);
-    dust.count = tunnel
-      ? 0
-      : Math.floor(100 * (w.wet + w.snow) * clamp(speed / 32));
-    dust.count = Math.min(100, dust.count);
-    for (let j = 0; j < dust.count; j++) {
-      const age = (w.clock * 2 + j * 0.037) % 1;
-      tmp.position.copy(
-        local(
-          (j % 2 ? 1 : -1) * (0.87 + age * Math.sin(j)),
-          0.12 + age * (j % 8) * 0.13,
-          1.71 + age * speed * 0.28,
-        ),
-      );
-      tmp.scale.setScalar(0.034 + age * 0.026);
-      tmp.updateMatrix();
-      dust.setMatrixAt(j, tmp.matrix);
-    }
-    dust.instanceMatrix.needsUpdate = true;
-    if (mirror.visible && frame % 3 === 0) {
-      player.group.visible = false;
-      mirrorCamera.position.copy(local(0, 1.23, 2.36));
-      mirrorCamera.lookAt(local(0, 1.02, 24));
-      renderer.setRenderTarget(mirrorTarget);
-      renderer.render(scene, mirrorCamera);
-      renderer.setRenderTarget(null);
-      player.group.visible = true;
-    }
-    renderer.render(scene, camera);
-    frame++;
+    updateWorld(v.i, limit, w.rain + w.flakes > 0.02);
+    studio.lighting(
+      w,
+      models.map((m) => m.root.position),
+      forward,
+      headlights,
+      speed,
+      tunnel,
+      limit,
+    );
+    scene.render();
+  };
+  try {
+    await Promise.all(studio.pending);
+  } catch (e) {
+    studio.dispose();
+    throw e;
   }
   return {
     draw,
-    ghost(p?: number[]) {
+    ghost(a?: number[]) {
       if (phantom) {
-        phantom.group.visible = !!p;
-        if (p) place(phantom, p[0], p[1], p[2], p[3]);
+        phantom.root.setEnabled(!!a);
+        if (a) place(phantom, a[0], a[1], a[2], a[3]);
       }
     },
     dispose() {
-      mirrorTarget.dispose();
-      probe.dispose();
-      sky.sun.shadow.dispose();
-      dispose();
+      studio.dispose();
     },
   };
 }

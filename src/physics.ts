@@ -220,7 +220,7 @@ export function worldFor(t: Track) {
         b = t.at(i + 1, side * (t.width[t.idx(i + 1)] + 0.17)),
         angle = Math.atan2(b.x - a.x, b.z - a.z) / 2;
       w.createCollider(
-        R.ColliderDesc.cuboid(0.17, 120, a.distanceTo(b) / 2 + 0.035)
+        R.ColliderDesc.cuboid(0.17, 120, a.subtract(b).length() / 2 + 0.035)
           .setTranslation((a.x + b.x) / 2, 0, (a.z + b.z) / 2)
           .setRotation({ x: 0, y: Math.sin(angle), z: 0, w: Math.cos(angle) })
           .setFriction(0.08),

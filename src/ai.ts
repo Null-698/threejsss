@@ -24,7 +24,11 @@ export class Driver {
     );
     const risk = [0.55, 0.68, 0.79][s.level];
     for (let k = 1; k < 42; k += 3) {
-      const d = t.r(i + k - 2).distanceTo(t.r(i + k + 2)) / 12;
+      const d =
+        t
+          .r(i + k - 2)
+          .subtract(t.r(i + k + 2))
+          .length() / 12;
       target = Math.min(
         target,
         Math.sqrt(mu * ((risk * 9.8) / (d + 0.0004) + Math.max(0, k - 4) * 34)),

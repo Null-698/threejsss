@@ -1,4 +1,40 @@
-import { CatmullRomCurve3, Vector3 } from "three";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+// Centripetal Catmull-Rom with an arc-length table keeps the original route distances and checkpoint indices.
+function route(nodes: Vector3[]) {
+  const n = nodes.length,
+    table: Vector3[] = [],
+    dist = [0];
+  for (let j = 0; j <= 3000; j++) {
+    const u = (j / 3000) * n,
+      i = Math.floor(u),
+      alpha = u - i;
+    const [a, b, c, d] = [-1, 0, 1, 2].map((k) => nodes[(n + i + k) % n]);
+    const t0 = -Math.sqrt(Vector3.Distance(a, b)),
+      t2 = Math.sqrt(Vector3.Distance(b, c)),
+      t3 = t2 + Math.sqrt(Vector3.Distance(c, d)),
+      t = alpha * t2;
+    const lerp = (v: Vector3, w: Vector3, start: number, end: number) =>
+      Vector3.Lerp(v, w, (t - start) / (end - start));
+    const e = lerp(a, b, t0, 0),
+      f = lerp(b, c, 0, t2),
+      g = lerp(c, d, t2, t3);
+    table.push(lerp(lerp(e, f, t0, t2), lerp(f, g, 0, t3), 0, t2));
+    if (j) dist.push(dist[j - 1] + Vector3.Distance(table[j], table[j - 1]));
+  }
+  const length = dist[3000],
+    count = Math.ceil(length / 3);
+  let j = 1;
+  const points = Array.from({ length: count }, (_, i) => {
+    const at = (length * i) / count;
+    while (dist[j] < at) j++;
+    return Vector3.Lerp(
+      table[j - 1],
+      table[j],
+      (at - dist[j - 1]) / (dist[j] - dist[j - 1]),
+    );
+  });
+  return { length, points };
+}
 export class Track {
   points: Vector3[];
   n: number;
@@ -49,7 +85,7 @@ export class Track {
           [105, 330],
           [0, 240],
         ];
-    const curve = new CatmullRomCurve3(
+    const curve = route(
       nodes.map(
         ([x, z], i) =>
           new Vector3(
@@ -60,16 +96,15 @@ export class Track {
             z,
           ),
       ),
-      true,
     );
-    curve.arcLengthDivisions = 3000;
-    this.n = Math.ceil(curve.getLength() / 3);
-    this.step = curve.getLength() / this.n;
-    this.points = curve.getSpacedPoints(this.n).slice(0, -1);
+
+    this.n = Math.ceil(curve.length / 3);
+    this.step = curve.length / this.n;
+    this.points = curve.points;
     this.right = this.points.map((_, i) => {
       const d = this.p(i + 1)
         .clone()
-        .sub(this.p(i - 1));
+        .subtract(this.p(i - 1));
       return new Vector3(-d.z, 0, d.x).normalize();
     });
     this.width = this.points.map((_, i) =>
@@ -86,7 +121,7 @@ export class Track {
     return this.right[this.idx(i)];
   }
   at(i: number, x = 0, y = 0) {
-    const p = this.p(i).clone().addScaledVector(this.r(i), x);
+    const p = this.p(i).add(this.r(i).scale(x));
     p.y += y;
     return p;
   }
