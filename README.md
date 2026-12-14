@@ -44,7 +44,19 @@ Open http://localhost:3000 on that machine. For phone motion testing use an HTTP
 npm run build
 ```
 
-GitHub Pages serves the committed docs directory on main. To publish a new version run `npm run pages`, commit the updated docs directory together with the source changes, and push to main. For other hosts upload the contents of dist to a static HTTPS directory. Preserve the relative paths and use a trailing slash on the directory URL. Set GAME_URL to the deployed URL when running the browser tests.
+GitHub Pages serves the root of the gh-pages branch. The docs directory on main is a copy of the published build. To publish changes from a clean, up-to-date main branch, commit your source changes, then run the commands below. The last command updates the site with the exact committed docs tree.
+
+```sh
+npm run pages
+git add docs
+git commit -m "Build the updated game"
+git push origin main
+git fetch origin gh-pages
+release=$(git commit-tree HEAD:docs -p origin/gh-pages -m "Publish $(git rev-parse --short HEAD)")
+git push origin "$release:refs/heads/gh-pages"
+```
+
+For other hosts upload the contents of dist to a static HTTPS directory. Preserve the relative paths and use a trailing slash on the directory URL. Set GAME_URL to the deployed URL when running the browser tests.
 
 Serve WASM as application/wasm, JS as JavaScript and CSS as text/css. Enable Brotli or gzip, particularly for the lazy-loaded Rapier module. If using a content security policy allow same-origin scripts, WASM compilation and blob workers for asset decoding. Permit accelerometer and gyroscope for self. Revalidate index.html on updates. To inspect the built version locally stop the dev server and run npm run preview.
 
