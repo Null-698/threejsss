@@ -1,0 +1,5 @@
+The included Draco decoder and Basis Universal transcoder in lib/ are from the Three.js distribution.
+Draco, Copyright Google Inc., and Basis Universal, Copyright Binomial LLC, are distributed under the Apache License 2.0.
+https://github.com/google/draco
+https://github.com/BinomialLLC/basis_universal
+The car geometry, procedural scenery, synthesized sounds, AI-generated menu artwork and pine cutout were made for this project.
